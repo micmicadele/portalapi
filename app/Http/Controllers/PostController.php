@@ -15,6 +15,7 @@ use App\Models\PostImage;
 use App\Models\PostReactions;
 use App\Models\PostVideo;
 use App\Models\User;
+use App\Models\WebConUser;
 use Exception;
 use Illuminate\Support\Facades\Crypt;
 
@@ -27,56 +28,59 @@ class PostController extends Controller
      */
     public function index()
     {
-        $posts = Post::orderBy('created_at', 'desc')->get();
-        $auth = new AuthController;
+        // Latest 30 posts only, with related rows loaded in bulk
+        $posts = Post::orderBy('created_at', 'desc')->limit(30)->get();
+        $ids = $posts->pluck('post_id')->all();
+        $empIds = $posts->pluck('emp_id')->unique()->values()->all();
+
+        $images = PostImage::whereIn('post_id', $ids)->get()->groupBy('post_id');
+        $videos = PostVideo::whereIn('post_id', $ids)->get()->groupBy('post_id');
+        $reactions = PostReactions::whereIn('post_id', $ids)->orderBy('created_at', 'desc')->get()->groupBy('post_id');
+        $commentCounts = Comment::whereIn('post_id', $ids)
+            ->selectRaw('post_id, COUNT(*) as total')
+            ->groupBy('post_id')
+            ->pluck('total', 'post_id');
+
+        // Usernames (trimmed, because CHAR columns can be space padded)
+        $usernames = WebConUser::whereIn('emp_id', $empIds)->get()
+            ->mapWithKeys(fn ($u) => [trim($u->emp_id) => $u->username]);
+        $employees = User::whereIn('EmpID', $empIds)->get()
+            ->mapWithKeys(fn ($u) => [trim($u->EmpID) => strtolower(trim($u->Fname) . trim($u->Lname))]);
 
         $array_posts = [];
         foreach ($posts as $post) {
-            $postImages = PostImage::where('post_id', '=', $post->post_id)->get();
-            $postVideo = PostVideo::where('post_id', '=', $post->post_id)->get();
-            $postReactions = PostReactions::where('post_id', '=', $post->post_id)->orderBy('created_at', 'desc')->get();
-            $reactionCount =  PostReactions::where('post_id', '=', $post->post_id)->count();
-            $commentCount =  Comment::where('post_id', '=', $post->post_id)->count();
+            $postImages = $images->get($post->post_id, collect())->values();
+            $postVideo = $videos->get($post->post_id, collect())->values();
+            $postReactions = $reactions->get($post->post_id, collect());
 
-            if (count($postImages)) {
-                foreach ($postImages as $postImage) {
-                    $postImage->image = route('file.view', Crypt::encryptString($postImage->image));
-                }
+            foreach ($postImages as $postImage) {
+                $postImage->image = route('file.view', Crypt::encryptString($postImage->image));
             }
 
-            if (count($postVideo)) {
-                foreach ($postVideo as $postVid) {
-                    $postVid->video = route('file.view', Crypt::encryptString($postVid->video));
-                }
+            foreach ($postVideo as $postVid) {
+                $postVid->video = route('file.view', Crypt::encryptString($postVid->video));
             }
 
-            $reactionArray = [];
-            if (count($postReactions)) {
-                foreach ($postReactions as $postReaction) {
-                    $new = [
-                        'id' =>  $postReaction->id,
-                        'type' => $postReaction->reaction,
-                        'emp_id' => $postReaction->emp_id,
-                        'reacted_by' => $postReaction->reacted_by,
-                        'created_at' => $postReaction->created_at
-                    ];
-                    array_push($reactionArray, $new);
-                }
-
-                $post->reaction = $reactionArray;
+            if ($postReactions->isNotEmpty()) {
+                $post->reaction = $postReactions->map(fn ($r) => [
+                    'id' => $r->id,
+                    'type' => $r->reaction,
+                    'emp_id' => $r->emp_id,
+                    'reacted_by' => $r->reacted_by,
+                    'created_at' => $r->created_at,
+                ])->values()->all();
             }
 
-            $post->username = $auth->fetchUsername($post->emp_id);
+            $empId = trim($post->emp_id);
+            $post->username = $usernames[$empId] ?? $employees[$empId] ?? '';
 
-            $newData = [
+            $array_posts[] = [
                 'post' => $post,
                 'images' => $postImages,
                 'video' => $postVideo,
-                'reactionCount' => $reactionCount,
-                'commentCount' => $commentCount
+                'reactionCount' => $postReactions->count(),
+                'commentCount' => (int) ($commentCounts[$post->post_id] ?? 0),
             ];
-
-            array_push($array_posts, $newData);
         }
 
         return response()->json($array_posts);
