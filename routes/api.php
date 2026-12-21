@@ -302,7 +302,10 @@ Route::get('/download-file/{path}', [FileStorageCtrl::class, "downloadFile"])->n
 Route::get('/user-icon/{empid}', [FileStorageCtrl::class, "getUserProfile"]);
 
 Route::get('/image/{filename}', function ($filename) {
-    $path = storage_path('app/post/images/' . $filename);
+    $path = storage_path('app/public/post/images/' . $filename);
+    if (!File::exists($path)) {
+        $path = storage_path('app/post/images/' . $filename);
+    }
 
     if (!File::exists($path)) {
         abort(404);
@@ -317,7 +320,10 @@ Route::get('/image/{filename}', function ($filename) {
 });
 
 Route::get('/video/{filename}', function ($filename) {
-    $path = storage_path('app/post/videos/' . $filename);
+    $path = storage_path('app/public/post/videos/' . $filename);
+    if (!File::exists($path)) {
+        $path = storage_path('app/post/videos/' . $filename);
+    }
     if (!File::exists($path)) {
         abort(404);
     }

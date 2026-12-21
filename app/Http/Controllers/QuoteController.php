@@ -17,39 +17,32 @@ class QuoteController extends Controller
     public function index()
     {
         $now = Carbon::now();
+        $today = $now->format("Y-m-d");
+        $expires = (clone $now)->addDay()->format("Y-m-d");
 
-        $quote = Quote::where("datetagged", (clone $now)->format("Y-m-d"))->first();
+        $quote = Quote::where("datetagged", $today)->first();
 
-        if ($quote) {
-            $quote->expires_at = (clone $now)->addDay()->format("Y-m-d");
-            return response()->json($quote);
-        } else {
-            $rnd = 1;
-            $condition = true;
-            $query = Quote::where("tagged", 0)->whereNull("datetagged")->first();
+        if (!$quote) {
+        $available = Quote::where('tagged', 0)->whereNull('datetagged');
 
-            if (!$query) {
-                Quote::where("tagged", 0)->update([
-                    "datetagged" => null
-                ]);
+            if (!$available->exists()) {
+                // every quote was used, start over
+                Quote::query()->update(['tagged' => 0, 'datetagged' => null]);
             }
 
-            while ($condition) {
-                $rnd = rand(1, 2000);
-                $query = Quote::where("uid", $rnd)->where("tagged", 0)->whereNull("datetagged")->first();
+            $quote = Quote::where('tagged', 0)->whereNull('datetagged')->inRandomOrder()->first();
 
-                if ($query) {
-                    $query->update([
-                        "tagged" => 1,
-                        "datetagged" => $now
-                    ]);
-                    $condition = false;
-                }
+            if ($quote) {
+                $quote->update(['tagged' => 1, 'datetagged' => $now]);
             }
-
-            $quote->expires_at = (clone $now)->addDay()->format("Y-m-d");
-            return response()->json($quote);
         }
+
+        if (!$quote) {
+            return response()->json(['qtext' => '', 'qauthor' => '', 'expires_at' => $expires]);
+        }
+
+        $quote->expires_at = $expires;
+        return response()->json($quote);
     }
 
     /**

@@ -103,8 +103,7 @@ class CommentController extends Controller
             if (count($commentImages)) {
                 foreach ($commentImages as $commentImage) {
                     $newPath = explode('/', $commentImage->image);
-                    $appRoot = env('APP_ROOT');
-                    $url = $appRoot . '/api/image/' . $newPath[2];
+                    $url = url('/api/image/' . $newPath[2]);
                     $commentImage->image = $url;
                 }
             }
@@ -112,8 +111,7 @@ class CommentController extends Controller
             if (count($commentVideo)) {
                 foreach ($commentVideo as $commentVid) {
                     $newPath = explode('/', $commentVid->video);
-                    $appRoot = env('APP_ROOT');
-                    $url = $appRoot . '/api/video/' . $newPath[2];
+                    $url = url('/api/video/' . $newPath[2]);
                     $commentVid->video = $url;
                 }
             }
